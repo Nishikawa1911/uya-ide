@@ -1,0 +1,25 @@
+# Render.com Blueprint: репозиторийді Render-ге қосқанда Ұя IDE осы баптаулармен іске қосылады.
+# Ескерту: runner (кодты runc контейнерінде орындау) root және runc қажет етеді, Render-де жұмыс істемейді.
+# Сондықтан мұнда тек негізгі сервер іске қосылады: Run File / Run Project «қолжетімсіз» болып көрсетіледі,
+# ал тіркелу, жобалар, бірлескен өңдеу, чат және Web Preview жұмыс істейді.
+services:
+  - type: web
+    name: uya-ide
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm run server
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "true"
+      - key: INVITE_PEPPER
+        generateValue: true          # Render ұзын кездейсоқ кілт жасайды
