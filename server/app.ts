@@ -23,6 +23,7 @@ const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.map': 'application/json', '.png': 'image/png',
   '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.zip': 'application/zip',
 };
 
 const SECURITY_HEADERS = {
@@ -103,6 +104,7 @@ export function createApp(opts: { config?: Partial<Config>; clock?: Clock; runne
     // ── Кодты орындау (оқшауланған runner арқылы) ──
     compile('GET', '/api/runtime', async () => J(200, await runs.runtime())),
     compile('POST', '/api/projects/:id/runs', async (c) => J(202, { run: await runs.start(c.user!.id, c.params.id, c.body) })),
+    compile('POST', '/api/projects/:id/runs/bundle', (c) => J(200, { bundle: runs.bundle(c.user!.id, c.params.id, c.body) })),
     compile('GET', '/api/projects/:id/runs', (c) => J(200, { runs: runs.list(c.user!.id, c.params.id) })),
     compile('GET', '/api/projects/:id/runs/:runId', (c) => J(200, runs.get(c.user!.id, c.params.id, c.params.runId, Math.max(0, Number(c.query.get('after')) || 0)))),
     compile('POST', '/api/projects/:id/runs/:runId/cancel', async (c) => J(200, { run: await runs.cancel(c.user!.id, c.params.id, c.params.runId) })),

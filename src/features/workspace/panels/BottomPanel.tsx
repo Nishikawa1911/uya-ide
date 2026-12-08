@@ -75,10 +75,13 @@ function OutputView() {
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [lines.length]);
 
   const unavailable = run.runtime && !run.runtime.available ? t('run.runtimeBanner.unavailable') : run.runtimeError ? t('errors.run.unavailable') : null;
-  const off = run.runtime?.available ? run.runtime.languages.filter((l) => !l.enabled) : [];
+  const browserMode = run.runtime?.available && run.runtime.mode === 'browser';
+  const off = run.runtime?.available && !browserMode ? run.runtime.languages.filter((l) => !l.enabled) : [];
+  const onLangs = browserMode ? run.runtime!.languages.filter((l) => l.enabled).map((l) => l.label).join(', ') : '';
   return (
     <>
       {unavailable && <Alert kind="warning" className="term__banner" data-testid="runtime-unavailable">{unavailable}</Alert>}
+      {browserMode && <p className="bottom__note" data-testid="runtime-browser">{t('run.browserNote', { languages: onLangs })}</p>}
       {off.length > 0 && <p className="bottom__note" data-testid="runtime-disabled">{off.map((l) => t('run.language.disabled', { language: l.label, reason: l.reason ?? '' })).join(' · ')}</p>}
       <RunStatusBar />
       {lines.length === 0 ? <p className="bottom__empty">{t('output.empty')}</p> : (

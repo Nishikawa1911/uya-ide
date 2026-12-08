@@ -14,6 +14,15 @@ const EXT_LANG: Record<string, string> = {
   js: 'javascript', mjs: 'javascript', go: 'go', sql: 'sql',
 };
 const WEB_EXT = new Set(['html', 'htm', 'css']);
+
+/** Браузер режимі (runner жоқ): код пайдаланушының өз браузерінде орындалады, серверде ЕШҚАШАН емес. */
+const LABELS: Record<string, string> = {
+  python: 'Python', javascript: 'JavaScript', typescript: 'TypeScript', sql: 'SQL (SQLite)', java: 'Java', cpp: 'C++',
+  csharp: 'C#', rust: 'Rust', go: 'Go', php: 'PHP',
+};
+export const BROWSER_LANGS = new Set(['python', 'javascript', 'typescript', 'sql']);
+const BROWSER_OFF_REASON = 'браузер режимінде қолжетімсіз (серверлік runner қажет)';
+export interface RunBundle { mode: 'file' | 'project' | 'sql'; entry: string; language: string; files: Array<{ path: string; content: string }>; stdin?: string }
 export const langOf = (p: string) => EXT_LANG[/\.([A-Za-z0-9]+)$/.exec(p)?.[1]?.toLowerCase() ?? ''] ?? null;
 
 export interface RunView {
@@ -56,10 +65,19 @@ export class RunManager {
     return this.langs;
   }
 
+  /** Runner жоқ, бірақ браузер режимі қосулы ма. */
+  get browserMode(): boolean { return !this.client && this.ctx.cfg.browserRun; }
+
   async runtime() {
+    if (this.browserMode) {
+      return { available: true, mode: 'browser' as const, web: true,
+        languages: Object.keys(LABELS).map((id) => BROWSER_LANGS.has(id)
+          ? { id, label: LABELS[id], enabled: true } : { id, label: LABELS[id], enabled: false, reason: BROWSER_OFF_REASON }),
+        limits: { concurrency: 1, perUserActive: 1 } };
+    }
     const langs = await this.refreshLanguages();
     const available = !!this.client && langs.length > 0;
-    return { available, languages: langs.map((l) => ({ id: l.id, label: l.label, enabled: available && l.enabled, reason: l.enabled ? undefined : l.reason })), web: true,
+    return { available, mode: 'server' as const, languages: langs.map((l) => ({ id: l.id, label: l.label, enabled: available && l.enabled, reason: l.enabled ? undefined : l.reason })), web: true,
       limits: { concurrency: this.ctx.cfg.runConcurrency, perUserActive: this.ctx.cfg.runPerUserActive } };
   }
 
@@ -71,9 +89,8 @@ export class RunManager {
     };
   }
 
-  async start(userId: string, projectId: string, body: Record<string, unknown>): Promise<RunView> {
-    requireEditor(this.ctx, userId, projectId);
-    if (!this.client) throw new AppError('run.unavailable', 503);
+  /** Сұранысты тексеріп, орындалатын файлдарды жинайды (кодты орындамайды). */
+  private prepare(projectId: string, body: Record<string, unknown>): RunBundle {
     const mode = body.mode;
     if (mode !== 'file' && mode !== 'project' && mode !== 'sql') throw new AppError('validation.field_invalid');
 
@@ -105,6 +122,26 @@ export class RunManager {
     const ext = /\.([A-Za-z0-9]+)$/.exec(entry)?.[1]?.toLowerCase() ?? '';
     const language = langOf(entry);
     if (!language || WEB_EXT.has(ext)) throw new AppError('run.unsupported_file', 400);
+    const stdin = typeof body.stdin === 'string' ? body.stdin.slice(0, 64 * 1024) : undefined;
+    return { mode, entry, language, files, ...(stdin !== undefined ? { stdin } : {}) };
+  }
+
+  /**
+   * Браузер режимі: тексерілген файлдар жинағын қайтарады, браузер оны өзі орындайды.
+   * Рұқсат серверлік режиммен бірдей (editor/owner); сервер кодты орындамайды.
+   */
+  bundle(userId: string, projectId: string, body: Record<string, unknown>): RunBundle {
+    requireEditor(this.ctx, userId, projectId);
+    if (!this.browserMode) throw new AppError('run.unavailable', 503);
+    const b = this.prepare(projectId, body);
+    if (!BROWSER_LANGS.has(b.language)) throw new AppError('run.language_unavailable', 409, { language: LABELS[b.language] ?? b.language });
+    return b;
+  }
+
+  async start(userId: string, projectId: string, body: Record<string, unknown>): Promise<RunView> {
+    requireEditor(this.ctx, userId, projectId);
+    if (!this.client) throw new AppError('run.unavailable', 503);
+    const { mode, entry, files, language, stdin } = this.prepare(projectId, body);
 
     const langs = await this.refreshLanguages();
     const l = langs.find((x) => x.id === language);
@@ -119,7 +156,6 @@ export class RunManager {
     if (this.queue.length >= this.ctx.cfg.runQueueMax) throw new AppError('run.queue_full', 503);
 
     const id = randomUUID();
-    const stdin = typeof body.stdin === 'string' ? body.stdin.slice(0, 64 * 1024) : undefined;
     this.ctx.db.run('INSERT INTO runs (id, project_id, user_id, mode, entry_path, language, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       id, projectId, userId, mode, entry, language, 'queued', this.nowIso());
     this.live.set(id, {

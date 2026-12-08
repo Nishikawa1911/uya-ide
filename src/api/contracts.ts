@@ -1,6 +1,6 @@
 import type {
   ChatMessage, ChatPage, CreateProjectInput, CreatedProject, FsNode, ProjectMember, ProjectScope,
-  PreviewResult, ProjectSettings, ProjectSummary, RegisterInput, Role, RunEventOut, RunView, Runtime, StartRunInput, UpdateProfileInput, User,
+  PreviewResult, ProjectSettings, RunBundle, ProjectSummary, RegisterInput, Role, RunEventOut, RunView, Runtime, StartRunInput, UpdateProfileInput, User,
 } from './types';
 
 /**
@@ -67,6 +67,8 @@ export interface IdeApi {
     start(projectId: string, input: StartRunInput): Promise<RunView>;
     /** GET /projects/:id/runs/:runId?after=N — күй + шығыс оқиғалары */
     poll(projectId: string, runId: string, after: number): Promise<{ run: RunView; events: RunEventOut[]; next: number }>;
+    /** POST /projects/:id/runs/bundle — браузер режимі: тексерілген файлдар (код браузерде орындалады) */
+    bundle(projectId: string, input: StartRunInput): Promise<RunBundle>;
     /** POST /projects/:id/runs/:runId/cancel */
     cancel(projectId: string, runId: string): Promise<RunView>;
     /** GET /projects/:id/preview?path= — код орындамай біріктірілген HTML */

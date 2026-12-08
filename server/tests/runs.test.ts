@@ -47,11 +47,11 @@ let env: Env;
 before(async () => { env = await startEnv({ runPerUserActive: 2, runConcurrency: 1, runQueueMax: 3, runPerUserPerMinute: 1000 }, { runner: fake }); });
 after(async () => { await env.close(); });
 
-async function setup(prefix: string) {
-  const owner = await env.user(`${prefix}_own`);
-  const editor = await env.user(`${prefix}_edi`);
-  const viewer = await env.user(`${prefix}_vie`);
-  const outsider = await env.user(`${prefix}_out`);
+async function setup(prefix: string, e: Env = env) {
+  const owner = await e.user(`${prefix}_own`);
+  const editor = await e.user(`${prefix}_edi`);
+  const viewer = await e.user(`${prefix}_vie`);
+  const outsider = await e.user(`${prefix}_out`);
   const p = await owner.c.post('/api/projects', newProject());
   const id = p.json.project.id as string;
   for (const [u, role] of [[editor, 'editor'], [viewer, 'viewer']] as const) {
@@ -194,8 +194,8 @@ describe('орындау: кезек, шектеулер, бас тарту', ()
       assert.equal(r.status, 429); assert.equal(r.json.error.code, 'run.rate_limited');
     } finally { await e2.close(); }
   });
-  it('runner жоқ (RUNNER_URL бос): runtime.available=false, іске қосу 503 — өтірік «қосылған» жоқ', async () => {
-    const e2 = await startEnv({}, { runner: null });
+  it('runner жоқ және браузер режимі өшірулі (BROWSER_RUN=false): runtime.available=false, іске қосу 503', async () => {
+    const e2 = await startEnv({ browserRun: false }, { runner: null });
     try {
       const u = await e2.user('norun');
       assert.equal((await u.c.get('/api/runtime')).json.available, false);
@@ -267,5 +267,54 @@ describe('веб-алдын ала қарау (код орындамайды)', 
     const { buildPreview } = await import('../services/preview.ts');
     const out = buildPreview([{ path: 'a/index.html', content: '<html><head><link rel="stylesheet" href="../../secret.css"></head></html>' }, { path: 'secret.css', content: 'SECRET' }], 'a/index.html');
     assert.ok(!out.html.includes('SECRET'));
+  });
+});
+
+describe('браузер режимі (runner жоқ): сервер кодты орындамайды, тек тексерілген файлдарды береді', () => {
+  let benv: Env;
+  before(async () => { benv = await startEnv({}, { runner: null }); });
+  after(async () => { await benv.close(); });
+
+  it('runtime: mode=browser, Python/JS/TS/SQL қосулы, басқалары себебімен өшірулі', async () => {
+    const u = await benv.user('br_rt');
+    const r = (await u.c.get('/api/runtime')).json;
+    assert.equal(r.available, true); assert.equal(r.mode, 'browser'); assert.equal(r.web, true);
+    for (const id of ['python', 'javascript', 'typescript', 'sql']) assert.equal(r.languages.find((l: any) => l.id === id).enabled, true, id);
+    const java = r.languages.find((l: any) => l.id === 'java');
+    assert.equal(java.enabled, false); assert.match(java.reason, /браузер/);
+  });
+  it('bundle: файл, жоба және SQL; stdin беріледі; серверлік іске қосу бұрынғыдай 503', async () => {
+    const s = await setup('brb', benv);
+    const src = s.tree.find((n: any) => n.name === 'src');
+    await s.owner.c.post(`/api/projects/${s.id}/nodes`, { kind: 'file', name: 'util.py', parentId: src.id });
+    const f = await s.editor.c.post(`/api/projects/${s.id}/runs/bundle`, { mode: 'file', fileId: s.mainId, stdin: 'Әлем' });
+    assert.equal(f.status, 200, JSON.stringify(f.json));
+    assert.equal(f.json.bundle.entry, 'src/main.py'); assert.equal(f.json.bundle.language, 'python'); assert.equal(f.json.bundle.stdin, 'Әлем');
+    assert.ok(f.json.bundle.files.some((x: any) => x.path === 'src/util.py'));
+    const p = await s.owner.c.post(`/api/projects/${s.id}/runs/bundle`, { mode: 'project' });
+    assert.equal(p.status, 200); assert.equal(p.json.bundle.entry, 'src/main.py');
+    const q = await s.owner.c.post(`/api/projects/${s.id}/runs/bundle`, { mode: 'sql', sql: 'SELECT 1;' });
+    assert.deepEqual(q.json.bundle.files, [{ path: 'query.sql', content: 'SELECT 1;' }]); assert.equal(q.json.bundle.language, 'sql');
+    const run = await s.owner.c.post(`/api/projects/${s.id}/runs`, { mode: 'project' });
+    assert.equal(run.status, 503); assert.equal(run.json.error.code, 'run.unavailable');
+  });
+  it('bundle рұқсаттары: viewer 403, қатысушы емес 404, аутентификациясыз 401', async () => {
+    const s = await setup('brv', benv);
+    assert.equal((await s.viewer.c.post(`/api/projects/${s.id}/runs/bundle`, { mode: 'project' })).status, 403);
+    assert.equal((await s.outsider.c.post(`/api/projects/${s.id}/runs/bundle`, { mode: 'project' })).status, 404);
+    assert.equal((await benv.client().post(`/api/projects/${s.id}/runs/bundle`, { mode: 'project' })).status, 401);
+  });
+  it('bundle: браузерде жоқ тіл (Java) — 409, веб файл — 400', async () => {
+    const s = await setup('brl', benv);
+    for (const [name, code, status] of [['Main.java', 'run.language_unavailable', 409], ['index.html', 'run.unsupported_file', 400]] as const) {
+      const n = await s.owner.c.post(`/api/projects/${s.id}/nodes`, { kind: 'file', name });
+      const r = await s.owner.c.post(`/api/projects/${s.id}/runs/bundle`, { mode: 'file', fileId: n.json.node.id });
+      assert.equal(r.status, status, name); assert.equal(r.json.error.code, code);
+    }
+  });
+  it('runner қосулы болса, bundle қолжетімсіз (503): код тек серверлік runner-де орындалады', async () => {
+    const s = await setup('brs');
+    const r = await s.owner.c.post(`/api/projects/${s.id}/runs/bundle`, { mode: 'project' });
+    assert.equal(r.status, 503); assert.equal(r.json.error.code, 'run.unavailable');
   });
 });

@@ -1,6 +1,6 @@
 import type { IdeApi } from '../contracts';
 import {
-  ApiError, type ChatMessage, type PreviewResult, type RunEventOut, type RunView, type Runtime, type CreatedProject, type FsNode, type ProjectMember, type ProjectScope,
+  ApiError, type ChatMessage, type PreviewResult, type RunBundle, type RunEventOut, type RunView, type Runtime, type CreatedProject, type FsNode, type ProjectMember, type ProjectScope,
   type ProjectSettings, type ProjectSummary, type Role, type User,
 } from '../types';
 
@@ -129,6 +129,9 @@ export function createHttpApi(base = '/api'): IdeApi {
       },
       poll: (projectId, runId, after) =>
         request<{ run: RunView; events: RunEventOut[]; next: number }>('GET', `/projects/${enc(projectId)}/runs/${enc(runId)}?after=${after}`),
+      async bundle(projectId, input) {
+        return (await request<{ bundle: RunBundle }>('POST', `/projects/${enc(projectId)}/runs/bundle`, input)).bundle;
+      },
       async cancel(projectId, runId) {
         return (await request<{ run: RunView }>('POST', `/projects/${enc(projectId)}/runs/${enc(runId)}/cancel`, {})).run;
       },

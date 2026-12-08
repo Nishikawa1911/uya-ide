@@ -30,6 +30,8 @@ export interface Config {
   /** Оқшауланған runner қызметінің мекенжайы (бос болса — іске қосу өшірулі). */
   runnerUrl: string;
   runnerToken: string;
+  /** Runner жоқ болса, кодты пайдаланушының браузерінде орындау (Python, JavaScript, TypeScript, SQL). */
+  browserRun: boolean;
   /** Бір мезгілде орындалатын тапсырмалар (бүкіл жүйе бойынша). */
   runConcurrency: number;
   runQueueMax: number;
@@ -74,6 +76,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     logRequests: bool(env.LOG_REQUESTS, !production),
     runnerUrl: (env.RUNNER_URL || '').replace(/\/+$/, ''),
     runnerToken: env.RUNNER_TOKEN || '',
+    browserRun: bool(env.BROWSER_RUN, true),
     runConcurrency: int(env.RUN_CONCURRENCY, 4),
     runQueueMax: int(env.RUN_QUEUE_MAX, 50),
     runPerUserActive: int(env.RUN_PER_USER_ACTIVE, 2),

@@ -356,6 +356,7 @@ export const mockApi: IdeApi = {
     },
     async start() { await latency(); throw new ApiError('run.unavailable', undefined, 503); },
     async poll() { throw new ApiError('run.not_found', undefined, 404); },
+    async bundle() { await latency(); throw new ApiError('run.unavailable', undefined, 503); },
     async cancel() { throw new ApiError('run.not_found', undefined, 404); },
     async preview() { await latency(); throw new ApiError('run.unavailable', undefined, 503); },
   },

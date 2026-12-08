@@ -143,6 +143,8 @@ export interface RunView {
 }
 export interface RunEventOut { n: number; stream: 'build' | 'stdout' | 'stderr'; chunk: string }
 export interface RuntimeLanguage { id: string; label: string; enabled: boolean; reason?: string }
-export interface Runtime { available: boolean; languages: RuntimeLanguage[]; web: boolean; limits: { concurrency: number; perUserActive: number } }
+export interface Runtime { available: boolean; mode?: 'server' | 'browser'; languages: RuntimeLanguage[]; web: boolean; limits: { concurrency: number; perUserActive: number } }
+/** Браузер режимі: сервер тексерген файлдар жинағы (код браузерде орындалады). */
+export interface RunBundle { mode: RunMode; entry: string; language: string; files: Array<{ path: string; content: string }>; stdin?: string }
 export interface PreviewResult { html: string; entry: string; csp: string; external: string[]; missing: string[] }
 export interface StartRunInput { mode: RunMode; fileId?: string; sql?: string; stdin?: string }

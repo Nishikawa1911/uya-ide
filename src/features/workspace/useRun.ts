@@ -4,6 +4,7 @@ import { ApiError, type RunStatus, type RunView, type Runtime, type PreviewResul
 import { t } from '../../i18n';
 import { toast } from '../../state/toasts';
 import { uid } from '../../lib/utils';
+import { browserRunner } from '../../runner-browser';
 
 export type OutputKind = 'info' | 'warning' | 'error' | 'muted' | 'build' | 'success';
 export interface OutputLine { id: string; kind: OutputKind; text: string; at: string; src?: 'sql' }
@@ -29,8 +30,9 @@ const FINAL: RunStatus[] = ['ok', 'error', 'compile_error', 'timeout', 'killed',
 export interface ActiveRun { id: string; kind: RunKind; status: RunStatus; queuePosition?: number; phase: string | null }
 
 /**
- * Кодты орындау. Код ешқашан браузерде де, негізгі серверде де орындалмайды: backend оны оқшауланған
- * runner контейнеріне жібереді, ал бұл хук нәтижені (stdout/stderr/build) 300 мс сайын сұрап, терминалға жазады.
+ * Кодты орындау. Код негізгі серверде ЕШҚАШАН орындалмайды.
+ * Серверлік режим: backend кодты оқшауланған runner контейнеріне жібереді, хук нәтижені 300 мс сайын сұрайды.
+ * Браузер режимі (runner жоқ): сервер тек тексерілген файлдарды береді, код осы браузерде бөлек Web Worker ішінде орындалады.
  */
 export function useRun(projectId: string, getEntry: () => string, getActiveFile: () => { id: string; path: string } | null, onOpenPreview?: () => void) {
   const [lines, setLines] = useState<OutputLine[]>([]);
@@ -78,7 +80,10 @@ export function useRun(projectId: string, getEntry: () => string, getActiveFile:
     }
   };
 
-  const track = useCallback(async (kind: RunKind, first: RunView) => {
+  const browser = runtime?.mode === 'browser';
+  type Poll = (after: number) => Promise<{ run: RunView; events: { stream: string; chunk: string }[]; next: number }>;
+
+  const track = useCallback(async (kind: RunKind, first: RunView, pollFn?: Poll) => {
     const src = kind === 'sql' ? 'sql' as const : undefined;
     let after = 0;
     let run = first;
@@ -86,14 +91,18 @@ export function useRun(projectId: string, getEntry: () => string, getActiveFile:
     let lastPhase: string | null = null;
     for (let guard = 0; guard < 20_000 && alive.current; guard++) {
       let res;
-      try { res = await api.runs.poll(projectId, run.id, after); }
+      try { res = pollFn ? await pollFn(after) : await api.runs.poll(projectId, run.id, after); }
       catch (e) {
         if (e instanceof ApiError && e.status === 0) { await new Promise((r) => setTimeout(r, 1000)); continue; } // желі үзілді — қайталау
         push('error', t('errors.unknown'), src); break;
       }
       run = res.run; after = res.next;
       for (const ev of res.events) push(ev.stream === 'stderr' ? 'error' : ev.stream === 'build' ? 'build' : 'info', ev.chunk.replace(/\n$/, ''), src);
-      if (run.phase && run.phase !== lastPhase) { lastPhase = run.phase; if (run.phase === 'compile') push('muted', t('run.phase.compile'), src); }
+      if (run.phase && run.phase !== lastPhase) {
+        lastPhase = run.phase;
+        if (run.phase === 'compile') push('muted', t('run.phase.compile'), src);
+        else if (run.phase === 'load') push('muted', t('run.phase.load'), src);
+      }
       setActive({ id: run.id, kind, status: run.status, queuePosition: run.queuePosition, phase: run.phase });
       if (FINAL.includes(run.status)) {
         const f = finishText(run);
@@ -111,8 +120,15 @@ export function useRun(projectId: string, getEntry: () => string, getActiveFile:
     const src = kind === 'sql' ? 'sql' as const : undefined;
     push('muted', label, src);
     try {
-      const run = await api.runs.start(projectId, { ...body, ...(stdin ? { stdin } : {}) });
-      await track(kind, run);
+      const input = { ...body, ...(stdin ? { stdin } : {}) };
+      if (browser) {
+        const bundle = await api.runs.bundle(projectId, input);
+        const run = browserRunner.start(projectId, bundle);
+        await track(kind, run, async (after) => browserRunner.poll(run.id, after));
+      } else {
+        const run = await api.runs.start(projectId, input);
+        await track(kind, run);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         push('warning', errText(err.code, err.params), src);
@@ -122,7 +138,7 @@ export function useRun(projectId: string, getEntry: () => string, getActiveFile:
       return false;
     }
     return true;
-  }, [projectId, push, track, stdin, loadRuntime]);
+  }, [projectId, push, track, stdin, loadRuntime, browser]);
 
   const openPreview = useCallback(async (path?: string) => {
     onOpenPreview?.();
@@ -163,8 +179,9 @@ export function useRun(projectId: string, getEntry: () => string, getActiveFile:
   const stop = useCallback(async () => {
     const a = activeRef.current;
     if (!a) return;
+    if (browser) { browserRunner.cancel(a.id); return; }
     try { await api.runs.cancel(projectId, a.id); } catch { /* polling соңғы күйді көрсетеді */ }
-  }, [projectId]);
+  }, [projectId, browser]);
 
   const clear = useCallback(() => setLines([]), []);
 

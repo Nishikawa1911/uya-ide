@@ -68,7 +68,7 @@ const BANNER_KEY = 'uya.demoBanner.dismissed';
 
 function WorkspaceLayout() {
   const t = useT();
-  const { layout, isMobile, files, role } = useWorkspace();
+  const { layout, isMobile, files, role, run } = useWorkspace();
   const collab = files.collab;
   useCollabRefresh(collab, ['status', 'role']);
   const [bannerHidden, setBannerHidden] = useState(() => safeStorage.get<boolean>(BANNER_KEY, false));
@@ -79,7 +79,7 @@ function WorkspaceLayout() {
       <TopBar />
       {!bannerHidden && (
         <Alert kind="info" className="ws__banner" onDismiss={hideBanner} dismissLabel={t('ws.demoBannerDismiss')}>
-          {t(collab ? 'ws.runBanner' : 'ws.demoBanner')}
+          {t(!collab ? 'ws.demoBanner' : run.runtime?.mode === 'browser' ? 'ws.runBannerBrowser' : 'ws.runBanner')}
         </Alert>
       )}
       {collab && collab.status !== 'connected' && collab.status !== 'kicked' && (
