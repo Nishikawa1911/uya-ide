@@ -23,3 +23,7 @@ services:
         value: "true"
       - key: INVITE_PEPPER
         generateValue: true          # Render ұзын кездейсоқ кілт жасайды
+      # Тегін Render дискі тұрақты емес: SQLite базасы осы PostgreSQL-ге (мысалы, Neon) сақталып отырады.
+      # Мәнін Render → Environment бөлімінде өзіңіз енгізесіз (Neon қосылу жолы).
+      - key: DATABASE_URL
+        sync: false

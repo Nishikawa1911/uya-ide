@@ -24,6 +24,7 @@
     "test:e2e:browser": "node scripts/build.mjs && python3 tests/e2e_browser_run.py"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "pyodide": "0.27.8",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -33,6 +34,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "esbuild": "^0.28.0",
